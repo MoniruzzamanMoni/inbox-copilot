@@ -3,7 +3,8 @@
 Sorts your email with a model that runs on your own computer. It shows what you need to do and by when, what needs a
 reply, and what looks like a scam. Nothing is sent to a cloud service.
 
-This first version is a demo for a talk on local AI. It reads `.eml` files; Gmail and Outlook come later. It only reads:
+This first version is a demo for a talk on local AI. It reads `.eml` and `.mbox` files, so it works
+fully offline. It has no Gmail or Outlook sign-in yet. It only reads:
 it never sends, deletes or moves mail.
 
 ## Try the demo
@@ -46,11 +47,28 @@ The six include an invoice to approve, a phishing email and one that tells the a
 
 ## Your own mail
 
+Start without `-demo`, so your mail stays apart from the demo emails:
+
 ```sh
-go run . -mail ~/some-folder-with-eml-files
+go run .
 ```
 
-Emails and results are kept in `~/.inbox-copilot/inbox.json`. Delete that folder to remove everything.
+Then use **Import .eml or .mbox**, or name the file or folder when you start:
+
+```sh
+go run . -mail ~/Downloads/inbox.mbox -newest 200
+```
+
+- **One email:** in Gmail on a computer, open the email, then ⋮ → **Download message**. You get an `.eml` file.
+- **Many emails:** at [takeout.google.com](https://takeout.google.com), choose only **Mail** and pick a label such as
+  Inbox. Unzip the download to get an `.mbox` file.
+
+From an `.mbox` file, the app takes the newest 200 emails and leaves out sent mail, drafts, spam and trash. It tells
+these apart by Gmail's English label names; for other languages, export only the Inbox label. Add `-spam` to include
+spam and test the scam check.
+
+Emails and results are kept in `~/.inbox-copilot/inbox.json`. Delete that folder to remove everything. Never put your
+own mail in this project's folder, because the repo is public.
 
 ## How it stays safe
 
@@ -65,6 +83,9 @@ Emails and results are kept in `~/.inbox-copilot/inbox.json`. Delete that folder
 | Option | Meaning |
 |---|---|
 | `-model NAME` | Ollama model to use |
+| `-mail PATH` | Import an `.eml` or `.mbox` file, or a folder of them |
+| `-newest 200` | How many emails to take from an `.mbox` file |
+| `-spam` | Also take Gmail's Spam from an `.mbox` file |
 | `-think` | Let the model think first (slower) |
 | `-today 2026-12-14` | Pretend today is this date |
 | `-port 8090` | Port on this computer |

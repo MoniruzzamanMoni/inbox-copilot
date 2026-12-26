@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,12 @@ import (
 )
 
 const perEmail = 3 * time.Minute
+
+// How many emails are taken from an .mbox file.
+const (
+	DefaultNewest = 200
+	MaxNewest     = 2000
+)
 
 // Config sets up a Server.
 type Config struct {
@@ -289,13 +296,23 @@ func (s *Server) setModel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importMail(w http.ResponseWriter, r *http.Request) {
+	opt := mail.Options{Newest: DefaultNewest, Spam: r.URL.Query().Get("spam") == "1"}
+	if v := r.URL.Query().Get("newest"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > MaxNewest {
+			fail(w, http.StatusBadRequest, fmt.Errorf("choose between 1 and %d emails", MaxNewest))
+			return
+		}
+		opt.Newest = n
+	}
 	mr, err := r.MultipartReader()
 	if err != nil {
-		fail(w, http.StatusBadRequest, errors.New("send .eml files"))
+		fail(w, http.StatusBadRequest, errors.New("send .eml or .mbox files"))
 		return
 	}
 	var list []*mail.Email
-	skipped := []string{}
+	problems := []string{}
+	skipped, older, broken := 0, 0, 0
 	for {
 		p, err := mr.NextPart()
 		if err == io.EOF {
@@ -305,17 +322,13 @@ func (s *Server) importMail(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, errors.New("the upload was cut off"))
 			return
 		}
-		b, err := io.ReadAll(io.LimitReader(p, 30<<20))
+		imp, err := mail.Read(p, opt)
 		if err != nil {
-			fail(w, http.StatusBadRequest, errors.New("the upload was cut off"))
-			return
-		}
-		e, err := mail.Parse(b)
-		if err != nil {
-			skipped = append(skipped, p.FileName()+": "+err.Error())
+			problems = append(problems, p.FileName()+": "+err.Error())
 			continue
 		}
-		list = append(list, e)
+		list = append(list, imp.Emails...)
+		skipped, older, broken = skipped+imp.Skipped, older+imp.Older, broken+imp.Broken
 	}
 	n, err := s.cfg.Store.Add(list)
 	if err != nil {
@@ -323,7 +336,7 @@ func (s *Server) importMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.notify()
-	reply(w, map[string]any{"added": n, "known": len(list) - n, "skipped": skipped})
+	reply(w, map[string]any{"added": n, "known": len(list) - n, "skipped": skipped, "older": older, "broken": broken, "problems": problems})
 }
 
 func (s *Server) demoSave(w http.ResponseWriter, _ *http.Request) {

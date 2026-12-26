@@ -65,7 +65,9 @@ func serve(args []string) error {
 	}
 	f := flag.NewFlagSet("inbox-copilot", flag.ContinueOnError)
 	demo := f.Bool("demo", false, "use the made-up demo emails, kept apart from your own mail")
-	dir := f.String("mail", "", "import every .eml file in this folder")
+	src := f.String("mail", "", "import an .eml or .mbox file, or every such file in a folder")
+	newest := f.Int("newest", server.DefaultNewest, "how many emails to take from an .mbox file, newest first")
+	spam := f.Bool("spam", false, "also take the Spam folder from a Gmail .mbox file")
 	data := f.String("data", filepath.Join(home, ".inbox-copilot"), "where emails and results are kept")
 	today := f.String("today", "", "pretend today is this date (YYYY-MM-DD); -demo uses "+demoDay)
 	port := f.Int("port", 8090, "port on this computer")
@@ -75,6 +77,10 @@ func serve(args []string) error {
 	if err := f.Parse(args); err != nil {
 		return err
 	}
+	if *newest < 1 || *newest > server.MaxNewest {
+		return fmt.Errorf("-newest must be between 1 and %d", server.MaxNewest)
+	}
+	opt := mail.Options{Newest: *newest, Spam: *spam}
 	if *demo {
 		*data = filepath.Join(*data, "demo")
 		if *today == "" {
@@ -92,12 +98,20 @@ func serve(args []string) error {
 	}
 	if *demo {
 		sub, _ := fs.Sub(demoFiles, "demo/mail")
-		if err := load(st, sub); err != nil {
+		if err := load(st, sub, ".", opt); err != nil {
 			return err
 		}
 	}
-	if *dir != "" {
-		if err := load(st, os.DirFS(*dir)); err != nil {
+	if *src != "" {
+		info, err := os.Stat(*src)
+		if err != nil {
+			return err
+		}
+		dir, name := *src, "."
+		if !info.IsDir() {
+			dir, name = filepath.Dir(*src), filepath.Base(*src)
+		}
+		if err := load(st, os.DirFS(dir), name, opt); err != nil {
 			return err
 		}
 	}
@@ -124,27 +138,47 @@ func serve(args []string) error {
 	return nil
 }
 
-func load(st *store.Store, files fs.FS) error {
-	names, err := fs.Glob(files, "*.eml")
-	if err != nil {
-		return err
-	}
-	var list []*mail.Email
-	for _, n := range names {
-		b, err := fs.ReadFile(files, n)
+// load imports one file, or every .eml and .mbox file directly in files when
+// name is ".".
+func load(st *store.Store, files fs.FS, name string, opt mail.Options) error {
+	names := []string{name}
+	if name == "." {
+		entries, err := fs.ReadDir(files, ".")
 		if err != nil {
 			return err
 		}
-		e, err := mail.Parse(b)
+		names = nil
+		for _, e := range entries {
+			if ext := strings.ToLower(filepath.Ext(e.Name())); !e.IsDir() && (ext == ".eml" || ext == ".mbox") {
+				names = append(names, e.Name())
+			}
+		}
+	}
+	var list []*mail.Email
+	for _, n := range names {
+		imp, err := loadFile(files, n, opt)
 		if err != nil {
 			fmt.Printf("skipped %s: %v\n", n, err)
 			continue
 		}
-		list = append(list, e)
+		if imp.Seen > 1 {
+			fmt.Printf("%s: %d messages, took the newest %d (left out %d sent, spam or trash, %d older, %d unreadable)\n",
+				n, imp.Seen, len(imp.Emails), imp.Skipped, imp.Older, imp.Broken)
+		}
+		list = append(list, imp.Emails...)
 	}
 	n, err := st.Add(list)
 	fmt.Printf("%d emails read, %d new\n", len(list), n)
 	return err
+}
+
+func loadFile(files fs.FS, name string, opt mail.Options) (*mail.Import, error) {
+	f, err := files.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return mail.Read(f, opt)
 }
 
 func runEval(args []string) error {

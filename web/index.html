@@ -15,10 +15,16 @@
     <label for="model">Model</label>
     <select id="model"></select>
     <p id="model-note" class="note"></p>
-    <label class="import" for="files">Import .eml files</label>
-    <input id="files" type="file" accept=".eml,message/rfc822" multiple>
+    <label class="import" for="files">Import .eml or .mbox</label>
+    <input id="files" type="file" accept=".eml,.mbox,message/rfc822,application/mbox" multiple>
+    <details>
+      <summary>.mbox options</summary>
+      <label for="newest">Emails to take</label>
+      <select id="newest"><option value="50">Newest 50</option><option value="200" selected>Newest 200</option><option value="500">Newest 500</option><option value="1000">Newest 1,000</option></select>
+      <label class="check"><input id="spam" type="checkbox"> Include Gmail's Spam</label>
+    </details>
     <details id="demo" hidden>
-      <summary>Demo controls</summary>
+      <summary id="demo-open">Demo controls</summary>
       <button id="demo-restore" type="button">Restore saved run, leave 6 unsorted</button>
       <button id="demo-save" type="button">Save this run</button>
       <button id="demo-clear" type="button">Clear all results</button>

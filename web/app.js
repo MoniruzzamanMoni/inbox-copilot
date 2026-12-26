@@ -29,10 +29,10 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || "Something went wrong.");
   return j;
 }
-function toast(msg) {
+function toast(msg, stay) {
   $("#toast").textContent = msg;
   clearTimeout(timer);
-  timer = setTimeout(() => { $("#toast").textContent = ""; }, 5000);
+  if (!stay) timer = setTimeout(() => { $("#toast").textContent = ""; }, 7000);
 }
 const act = (fn) => async (ev) => { try { await fn(ev); } catch (e) { toast(e.message); } };
 
@@ -65,19 +65,27 @@ function drawToday(by) {
   const items = by.action.map((e) => ({ e, a: e.result.action, due: e.result.action && e.result.action.due }));
   items.sort((x, y) => (x.due || "9999").localeCompare(y.due || "9999"));
   const week = day(S.today); week.setDate(week.getDate() + 7);
+  // A big import brings months of mail: Today keeps to the last two weeks.
+  const old = day(S.today); old.setDate(old.getDate() - 14);
+  const stale = { action: 0, reply: 0 };
   const parts = { late: [], today: [], week: [], later: [], none: [] };
   for (const { e, a, due } of items) {
+    if (day(due || e.date.slice(0, 10)) < old) { stale.action++; continue; }
     const key = !due ? "none" : due < S.today ? "late" : due === S.today ? "today" : day(due) <= week ? "week" : "later";
     parts[key].push(row(e, { title: a ? a.task : e.subject, when: due ? fmtDay(day(due)) : "No date" }));
   }
+  const replies = by.reply.filter((e) => day(e.date.slice(0, 10)) >= old || !++stale.reply);
   const rest = [["fyi", (n) => `${n} for information`], ["newsletter", (n) => plural(n, "newsletter")],
     ["spam", (n) => `${n} blocked`], ["unsorted", (n) => `${n} not sorted yet`]]
     .filter(([k]) => by[k].length)
     .map(([k, f]) => h("button", { type: "button", onclick: () => go(k) }, f(by[k].length)));
+  for (const [k, name] of [["reply", "older reply"], ["action", "older action"]]) {
+    if (stale[k]) rest.unshift(h("button", { type: "button", onclick: () => go(k) }, plural(stale[k], name, k === "reply" ? "older replies" : undefined)));
+  }
   return [
     section("Overdue", parts.late, "late"), section("Due today", parts.today), section("Next 7 days", parts.week),
     section("Later", parts.later), section("No due date", parts.none),
-    section("Waiting for your reply", by.reply.map((e) => row(e))),
+    section("Waiting for your reply", replies.map((e) => row(e))),
     rest.length ? h("section", { class: "group" }, h("h2", {}, "Everything else"), h("div", { class: "rest" }, rest)) : null,
   ].filter(Boolean);
 }
@@ -110,7 +118,7 @@ function draw() {
   let body = view === "today" ? drawToday(by) : [by[view].length ? h("ul", { class: "rows" }, by[view].map((e) => row(e, {
     tag: e.result && e.result.scam === "phishing" ? h("span", { class: "tag bad" }, "Phishing") : null }))) : null].filter(Boolean);
   if (!body.length) {
-    body = [h("p", { class: "empty" }, !S.emails.length ? "No email yet. Import .eml files to start."
+    body = [h("p", { class: "empty" }, !S.emails.length ? "No email yet. Import .eml or .mbox files to start."
       : view === "today" ? "Nothing needs you right now." : "Nothing here.")];
   } else if (view === "today" && left === S.emails.length) {
     body = [h("p", { class: "empty" }, S.model ? `${plural(left, "email")} waiting. Press Sort to see what needs you.` : "Choose a model to start sorting.")];
@@ -178,11 +186,16 @@ $("#sort").addEventListener("click", act(() => api(S.running ? "stop" : "sort", 
 $("#model").addEventListener("change", act(async (ev) => { await api("model", { model: ev.target.value }); await refresh(); await loadModels(); }));
 $("#model").addEventListener("focus", () => { if ($("#model-note").textContent) loadModels(); });
 $("#files").addEventListener("change", act(async (ev) => {
-  const f = new FormData();
+  const f = new FormData(), box = $("#files");
   for (const x of ev.target.files) f.append("files", x, x.name);
   ev.target.value = "";
-  const r = await api("import", f);
-  toast(`${plural(r.added, "email")} added.` + (r.known ? ` ${r.known} already here.` : "") + (r.skipped.length ? ` Skipped: ${r.skipped.join("; ")}` : ""));
+  box.disabled = true;
+  toast("Reading the file…", true);
+  let r;
+  try { r = await api(`import?newest=${$("#newest").value}&spam=${$("#spam").checked ? 1 : 0}`, f); } finally { box.disabled = false; }
+  toast([`${plural(r.added, "email")} added.`, r.known && `${r.known} already here.`,
+    r.older && `${r.older} older left out.`, r.skipped && `${r.skipped} sent, spam or trash left out.`,
+    r.broken && `${r.broken} couldn't be read.`, r.problems.length && `Skipped: ${r.problems.join("; ")}.`].filter(Boolean).join(" "));
 }));
 $("#demo-save").addEventListener("click", act(async () => { await api("demo/save", {}); toast("Run saved."); }));
 $("#demo-restore").addEventListener("click", act(async () => { known = null; await api("demo/reset", { live: 6 }); toast("Saved run restored. 6 emails are left to sort live."); }));
