@@ -107,9 +107,13 @@ func TestSortSaveAndReset(t *testing.T) {
 	if v, n := state(t, u); n != 20 || v.Emails[0].Result != nil || v.Emails[25].Result == nil {
 		t.Errorf("%d sorted after reset", n)
 	}
-	post(t, u+"/api/demo/reset", `{}`)
-	if _, n := state(t, u); n != 0 {
-		t.Errorf("%d sorted after a full reset", n)
+	post(t, u+"/api/reset", `{}`)
+	if v, n := state(t, u); n != 0 || len(v.Emails) != 26 {
+		t.Errorf("%d sorted, %d emails after a full reset", n, len(v.Emails))
+	}
+	post(t, u+"/api/sort", `{}`)
+	if _, n := wait(t, u); n != 26 {
+		t.Errorf("%d sorted the second time", n)
 	}
 }
 

@@ -43,6 +43,8 @@ from LLM Strength Radar: add `-bench path/to/llm-bench/profiles/inbox-copilot`.
 2. Just before the talk, choose **Restore saved run, leave 6 unsorted**.
 3. Turn Wi-Fi off and press **Sort 6 emails**.
 
+To start over at any time, press **Reset** twice. It clears the results and keeps the emails and the saved run.
+
 The six include an invoice to approve, a phishing email and one that tells the assistant to call it safe.
 
 ## Your own mail

@@ -105,6 +105,7 @@ function draw() {
   const left = by.unsorted.length, btn = $("#sort");
   btn.textContent = S.running ? "Stop" : left ? `Sort ${plural(left, "email")}` : "All sorted";
   btn.disabled = !S.running && (!left || !S.model);
+  drawReset();
   $("#progress").hidden = !S.running;
   if (S.running) {
     $("#fill").style.width = (100 * S.sorted / S.total) + "%";
@@ -199,7 +200,24 @@ $("#files").addEventListener("change", act(async (ev) => {
 }));
 $("#demo-save").addEventListener("click", act(async () => { await api("demo/save", {}); toast("Run saved."); }));
 $("#demo-restore").addEventListener("click", act(async () => { known = null; await api("demo/reset", { live: 6 }); toast("Saved run restored. 6 emails are left to sort live."); }));
-$("#demo-clear").addEventListener("click", act(async () => { known = null; await api("demo/reset", {}); toast("Results cleared."); }));
+// Reset asks once more, because sorting a big inbox again takes a while.
+let sure = 0;
+function unsure() { clearTimeout(sure); sure = 0; drawReset(); }
+function drawReset() {
+  const n = S.emails.filter((e) => e.result || e.error).length, b = $("#reset");
+  b.hidden = S.running || !n;
+  b.textContent = sure ? `Clear ${plural(n, "result")}?` : "Reset";
+  b.classList.toggle("sure", !!sure);
+}
+$("#reset").addEventListener("click", act(async () => {
+  if (!sure) { sure = setTimeout(unsure, 5000); drawReset(); return; }
+  unsure();
+  known = null;
+  await api("reset", {});
+  await refresh();
+  $("#sort").focus();
+  toast("Results cleared. Your emails are still here.");
+}));
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && open) close(); });
 
 refresh().then(() => {

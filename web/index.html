@@ -27,7 +27,6 @@
       <summary id="demo-open">Demo controls</summary>
       <button id="demo-restore" type="button">Restore saved run, leave 6 unsorted</button>
       <button id="demo-save" type="button">Save this run</button>
-      <button id="demo-clear" type="button">Clear all results</button>
     </details>
     <p class="note">Your mail is read on this computer.</p>
   </div>
@@ -35,7 +34,10 @@
 <main>
   <header class="top">
     <div><h1 id="title"></h1><p id="sub"></p></div>
-    <button id="sort" class="primary" type="button"></button>
+    <div class="buttons">
+      <button id="reset" class="quiet" type="button" hidden>Reset</button>
+      <button id="sort" class="primary" type="button"></button>
+    </div>
   </header>
   <div id="progress" class="progress" hidden><div class="bar"><i id="fill"></i></div><p id="now"></p></div>
   <p id="problem" class="problem" role="alert" hidden></p>

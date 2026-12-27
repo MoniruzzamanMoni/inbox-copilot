@@ -48,6 +48,10 @@ h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
 #sub { color: var(--muted); margin-top: 4px; }
 .primary { border: 0; border-radius: 12px; min-height: 46px; padding: 0 20px; background: var(--green); color: var(--on-green); font-weight: 600; white-space: nowrap; }
 .primary:disabled { opacity: .5; cursor: default; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.quiet { border: 1px solid var(--line); border-radius: 12px; min-height: 46px; padding: 0 18px; background: var(--card); white-space: nowrap; }
+.quiet:hover { background: var(--tint); }
+.quiet.sure { background: var(--red-bg); color: var(--red); border-color: var(--red); font-weight: 600; }
 .progress { margin-bottom: 24px; }
 .bar { height: 8px; border-radius: 4px; background: var(--tint); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--green); border-radius: 4px; transition: width .4s ease; }

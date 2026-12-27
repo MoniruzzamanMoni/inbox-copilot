@@ -66,6 +66,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/stop", s.stop)
 	s.mux.HandleFunc("POST /api/model", s.setModel)
 	s.mux.HandleFunc("POST /api/import", s.importMail)
+	s.mux.HandleFunc("POST /api/reset", s.reset)
 	if cfg.Demo {
 		s.mux.HandleFunc("POST /api/demo/save", s.demoSave)
 		s.mux.HandleFunc("POST /api/demo/reset", s.demoReset)
@@ -348,17 +349,21 @@ func (s *Server) demoSave(w http.ResponseWriter, _ *http.Request) {
 	reply(w, map[string]bool{"ok": true})
 }
 
+// reset clears every result and keeps the emails, so they can be sorted again.
+func (s *Server) reset(w http.ResponseWriter, _ *http.Request) { s.clear(w, -1) }
+
+// demoReset restores the saved run, but leaves the newest few unsorted.
 func (s *Server) demoReset(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Live *int `json:"live"` // leave this many unsorted; absent = clear all
+		Live int `json:"live"`
 	}
 	if !read(w, r, &in) {
 		return
 	}
-	live := -1
-	if in.Live != nil && *in.Live >= 0 {
-		live = *in.Live
-	}
+	s.clear(w, max(in.Live, 0))
+}
+
+func (s *Server) clear(w http.ResponseWriter, live int) {
 	s.halt()
 	if err := s.cfg.Store.Reset(live); err != nil {
 		fail(w, http.StatusConflict, err)
