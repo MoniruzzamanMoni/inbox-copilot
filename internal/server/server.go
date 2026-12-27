@@ -50,7 +50,8 @@ type Server struct {
 	done    chan struct{}
 	current string // email being read
 	total   int
-	sorted  int
+	run     []string // emails finished in this run, in order
+	runNo   int
 	problem string // why the last run stopped
 	pages   map[chan struct{}]bool
 }
@@ -132,7 +133,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	defer s.mu.Unlock()
 	reply(w, map[string]any{
 		"today": today, "demo": s.cfg.Demo, "model": s.cfg.Store.Model(), "saved_run": s.cfg.Store.HasBackup(),
-		"running": s.cancel != nil, "current": s.current, "total": s.total, "sorted": s.sorted,
+		"running": s.cancel != nil, "current": s.current, "total": s.total, "run": append([]string{}, s.run...), "run_no": s.runNo,
 		"problem": s.problem, "emails": items,
 	})
 }
@@ -218,7 +219,8 @@ func (s *Server) sort(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	s.cancel, s.done, s.total, s.sorted, s.problem = cancel, done, len(queue), 0, ""
+	s.cancel, s.done, s.total, s.run, s.problem = cancel, done, len(queue), nil, ""
+	s.runNo++
 	s.mu.Unlock()
 	go func() {
 		defer close(done)
@@ -258,7 +260,7 @@ func (s *Server) work(ctx context.Context, model string, queue []store.Item) str
 			return "Sorting stopped, because results can't be saved: " + err.Error()
 		}
 		s.mu.Lock()
-		s.sorted++
+		s.run = append(s.run, it.ID)
 		s.mu.Unlock()
 	}
 	return ""
@@ -370,7 +372,7 @@ func (s *Server) clear(w http.ResponseWriter, live int) {
 		return
 	}
 	s.mu.Lock()
-	s.problem = ""
+	s.problem, s.run = "", nil
 	s.mu.Unlock()
 	s.notify()
 	reply(w, map[string]bool{"ok": true})

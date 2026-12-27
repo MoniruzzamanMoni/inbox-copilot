@@ -18,7 +18,7 @@ const GROUPS = [
   ["newsletter", "Newsletters"], ["spam", "Blocked"], ["unsorted", "Not sorted yet"],
 ];
 const LABEL = Object.fromEntries(GROUPS);
-let S = null, view = "today", open = null, known = null, timer = 0;
+let S = null, view = "today", open = null, timer = 0;
 
 async function api(path, body) {
   const opt = body === undefined ? {} : body instanceof FormData ? { method: "POST", body }
@@ -45,17 +45,18 @@ const sentAt = (e) => fmtDay(day(e.date.slice(0, 10))) + ", " + e.date.slice(11,
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 function row(e, { title, when, tag } = {}) {
-  const fresh = known && e.result && !known.has(e.id);
-  const r = e.result;
-  return h("li", {}, h("button", {
-    type: "button", class: "row" + (fresh ? " fresh" : ""), "data-id": e.id,
+  const r = e.result, now = S.running && S.current === e.id;
+  const li = h("li", {}, h("button", {
+    type: "button", class: "row" + (now ? " now" : ""), "data-id": e.id,
     "aria-current": open === e.id ? "true" : null, onclick: () => show(e.id),
   },
   h("strong", {}, title || e.subject),
   h("span", { class: "when" }, when ?? sentAt(e)),
   h("span", {}, sender(e) + (title && title !== e.subject ? " · " + e.subject : "")),
-  tag || (r && r.scam === "suspicious" ? h("span", { class: "tag" }, "Be careful") : h("span", {})),
+  now ? h("span", { class: "tag" }, "Reading…") : tag || (r && r.scam === "suspicious" ? h("span", { class: "tag" }, "Be careful") : h("span", {})),
   view !== "today" && (e.error || (r && r.reason)) ? h("span", { class: "why" }, e.error || r.reason) : null));
+  glow(li.firstChild, "fresh", landed.get(e.id), "c-" + groupOf(e));
+  return li;
 }
 function section(title, rows, cls = "") {
   return rows.length ? h("section", { class: "group " + cls }, h("h2", {}, title), h("ul", { class: "rows" }, rows)) : null;
@@ -90,13 +91,95 @@ function drawToday(by) {
   ].filter(Boolean);
 }
 
+// Results that just arrived glow in their group's colour for five seconds.
+// The page is redrawn often, so a glow picks up where it was.
+const GLOW = 5000, landed = new Map(), bumped = new Map();
+function glow(el, cls, since, colour) {
+  const age = since ? Date.now() - since : GLOW;
+  if (age >= GLOW) return;
+  el.classList.add(cls);
+  if (colour) el.classList.add(colour);
+  el.style.animationDelay = -age + "ms";
+}
+
+const runner = { no: 0, seen: 0, watched: false, reading: "", since: 0, ended: 0 };
+const outcome = (e) => (e.result ? e.result.category : "failed");
+function track() {
+  const m = runner;
+  if (S.run_no !== m.no) Object.assign(m, { no: S.run_no, seen: S.running ? 0 : S.run.length, watched: S.running, reading: "", ended: 0 });
+  if (S.running) m.watched = true;
+  if (S.run.length < m.seen) Object.assign(m, { seen: 0, watched: false }); // it was reset
+  const byId = new Map(S.emails.map((e) => [e.id, e])), done = S.run.map((id) => byId.get(id)).filter(Boolean);
+  if (!m.watched) m.seen = done.length;
+  const news = done.slice(m.seen);
+  m.seen = done.length;
+  for (const e of news) { landed.set(e.id, Date.now()); if (e.result) bumped.set(e.result.category, Date.now()); }
+  return { done, news, now: S.running ? byId.get(S.current) : null };
+}
+let run = { done: [], news: [], now: null };
+
+function drawRunner() {
+  const m = runner, { done, news, now } = run, box = $("#runner");
+  // Reading one email again shows in the email itself; no need for all this.
+  const single = S.total === 1 && open && (S.current === open || S.run[0] === open);
+  if (!m.watched || single || (!S.running && !done.length)) { box.hidden = true; $("#trail").replaceChildren(); return; }
+  if (box.hidden || m.no !== +box.dataset.no) $("#trail").replaceChildren();
+  box.hidden = false;
+  box.dataset.no = m.no;
+  if (S.running) m.ended = 0;
+  else if (!m.ended) { m.ended = Date.now(); setTimeout(() => draw(), GLOW + 50); }
+
+  $("#run-title").textContent = S.running ? `Sorting ${Math.min(done.length + 1, S.total)} of ${S.total}`
+    : done.length === S.total ? `${plural(done.length, "email")} sorted` : `Stopped after ${done.length} of ${S.total}`;
+  $("#run-model").textContent = S.model;
+  const t = $("#track");
+  t.setAttribute("aria-valuemax", S.total);
+  t.setAttribute("aria-valuenow", done.length);
+  t.classList.toggle("many", S.total > 80);
+  while (t.childElementCount > S.total) t.lastChild.remove();
+  while (t.childElementCount < S.total) t.append(h("i"));
+  [...t.children].forEach((b, i) => {
+    const c = i < done.length ? "c-" + outcome(done[i]) : i === done.length && now ? "now" : "";
+    if ((b.getAttribute("class") || "") !== c) c ? b.setAttribute("class", c) : b.removeAttribute("class");
+  });
+  const n = {};
+  for (const e of done) n[outcome(e)] = (n[outcome(e)] || 0) + 1;
+  $("#tally").replaceChildren(...[...GROUPS, ["failed", "Couldn't read"]].filter(([k]) => n[k]).map(([k, name]) => h("span", { class: "c-" + k }, `${name} ${n[k]}`)));
+
+  // The last result stays up for a moment after the run, then only the bar.
+  $("#stage").hidden = !S.running && Date.now() - m.ended >= GLOW;
+  $("#reading").hidden = !now;
+  if (now && m.reading !== now.id) {
+    m.reading = now.id;
+    m.since = Date.now();
+    $("#reading").replaceChildren(
+      h("div", { class: "state" }, h("span", {}, "Reading now"), h("span", { id: "clock" }, "0 s")),
+      h("h2", {}, now.subject || "(no subject)"), h("p", { class: "from" }, sender(now)),
+      h("p", { class: "peek" }, now.text.slice(0, 260).replace(/\s+/g, " ")));
+  }
+  const trail = $("#trail");
+  trail.classList.toggle("hold", S.total >= 3);
+  for (const e of news.slice(-3)) {
+    const c = outcome(e), a = e.result && e.result.action;
+    trail.prepend(h("li", { class: "new c-" + c },
+      h("span", { class: "label" }, c === "failed" ? "Couldn't read" : e.result.scam === "phishing" ? "Phishing" : LABEL[c]),
+      h("div", {}, h("p", { class: "what" }, a ? a.task + (a.due ? " · " + fmtDay(day(a.due)) : "") : e.subject),
+        h("p", { class: "why" }, e.result && e.result.scam === "suspicious" ? h("span", { class: "care" }, "Be careful · ") : null, sender(e) + (e.result && e.result.reason ? " · " + e.result.reason : "")))));
+  }
+  while (trail.childElementCount > 3) trail.lastChild.remove();
+}
+setInterval(() => { const c = $("#clock"); if (c && S && S.running) c.textContent = Math.floor((Date.now() - runner.since) / 1000) + " s"; }, 250);
+
 function draw() {
   const by = Object.fromEntries(GROUPS.map(([k]) => [k, []]));
   for (const e of S.emails) by[groupOf(e)].push(e);
 
-  $("#nav").replaceChildren(...[["today", "Today"], ...GROUPS].map(([k, name]) => h("button", {
-    type: "button", "aria-current": view === k ? "page" : null, onclick: () => go(k),
-  }, name, k === "today" ? null : h("b", {}, String(by[k].length)))));
+  $("#nav").replaceChildren(...[["today", "Today"], ...GROUPS].map(([k, name]) => {
+    const n = k === "today" ? null : h("b", {}, String(by[k].length));
+    if (n) glow(n, "bump", bumped.get(k));
+    return h("button", { type: "button", class: "c-" + k, "aria-current": view === k ? "page" : null, onclick: () => go(k) },
+      n && h("i", { class: "dot" }), h("span", { class: "name" }, name), n);
+  }));
 
   $("#title").textContent = view === "today" ? "Today" : LABEL[view];
   $("#sub").textContent = view === "today" ? day(S.today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
@@ -106,12 +189,7 @@ function draw() {
   btn.textContent = S.running ? "Stop" : left ? `Sort ${plural(left, "email")}` : "All sorted";
   btn.disabled = !S.running && (!left || !S.model);
   drawReset();
-  $("#progress").hidden = !S.running;
-  if (S.running) {
-    $("#fill").style.width = (100 * S.sorted / S.total) + "%";
-    const cur = S.emails.find((e) => e.id === S.current);
-    $("#now").textContent = `${S.model} · ${S.sorted} of ${S.total} sorted` + (cur ? ` · reading “${cur.subject}”` : "");
-  }
+  drawRunner();
   $("#problem").hidden = !S.problem;
   $("#problem").textContent = S.problem;
 
@@ -121,6 +199,8 @@ function draw() {
   if (!body.length) {
     body = [h("p", { class: "empty" }, !S.emails.length ? "No email yet. Import .eml or .mbox files to start."
       : view === "today" ? "Nothing needs you right now." : "Nothing here.")];
+  } else if (view === "today" && left === S.emails.length && S.running) {
+    body = [];
   } else if (view === "today" && left === S.emails.length) {
     body = [h("p", { class: "empty" }, S.model ? `${plural(left, "email")} waiting. Press Sort to see what needs you.` : "Choose a model to start sorting.")];
   }
@@ -128,7 +208,6 @@ function draw() {
   if (focus) { const b = $(`.row[data-id="${focus}"]`); if (b) b.focus({ preventScroll: true }); }
   $("#demo").hidden = !S.demo;
   $("#demo-restore").disabled = !S.saved_run;
-  known = new Set(S.emails.filter((e) => e.result).map((e) => e.id));
   drawReader();
 }
 
@@ -166,7 +245,7 @@ function show(id) { open = id; draw(); const r = $("#reader"); r.scrollTop = 0; 
 function close() { const id = open; open = null; draw(); const b = $(`.row[data-id="${id}"]`); if (b) b.focus(); }
 function go(v) { view = v; draw(); $("main").scrollTop = 0; }
 
-async function refresh() { S = await api("state"); draw(); }
+async function refresh() { S = await api("state"); run = track(); draw(); run.news = []; }
 async function loadModels() {
   const sel = $("#model"), note = $("#model-note");
   let list = [];
@@ -199,7 +278,7 @@ $("#files").addEventListener("change", act(async (ev) => {
     r.broken && `${r.broken} couldn't be read.`, r.problems.length && `Skipped: ${r.problems.join("; ")}.`].filter(Boolean).join(" "));
 }));
 $("#demo-save").addEventListener("click", act(async () => { await api("demo/save", {}); toast("Run saved."); }));
-$("#demo-restore").addEventListener("click", act(async () => { known = null; await api("demo/reset", { live: 6 }); toast("Saved run restored. 6 emails are left to sort live."); }));
+$("#demo-restore").addEventListener("click", act(async () => { await api("demo/reset", { live: 6 }); toast("Saved run restored. 6 emails are left to sort live."); }));
 // Reset asks once more, because sorting a big inbox again takes a while.
 let sure = 0;
 function unsure() { clearTimeout(sure); sure = 0; drawReset(); }
@@ -212,7 +291,6 @@ function drawReset() {
 $("#reset").addEventListener("click", act(async () => {
   if (!sure) { sure = setTimeout(unsure, 5000); drawReset(); return; }
   unsure();
-  known = null;
   await api("reset", {});
   await refresh();
   $("#sort").focus();

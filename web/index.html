@@ -39,7 +39,15 @@
       <button id="sort" class="primary" type="button"></button>
     </div>
   </header>
-  <div id="progress" class="progress" hidden><div class="bar"><i id="fill"></i></div><p id="now"></p></div>
+  <section id="runner" class="runner" aria-label="Sorting" hidden>
+    <div class="count"><strong id="run-title"></strong><span id="run-model"></span></div>
+    <div id="track" class="track" role="progressbar" aria-label="Emails sorted" aria-valuemin="0"></div>
+    <div id="tally" class="tally"></div>
+    <div id="stage" class="stage">
+      <article id="reading" class="reading"></article>
+      <ol id="trail" class="trail" aria-label="Just sorted"></ol>
+    </div>
+  </section>
   <p id="problem" class="problem" role="alert" hidden></p>
   <div id="list"></div>
 </main>

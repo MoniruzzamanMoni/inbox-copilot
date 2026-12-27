@@ -55,6 +55,7 @@ func post(t *testing.T, url, body string) int {
 type view struct {
 	Running bool
 	Problem string
+	Run     []string
 	Emails  []struct{ Result *struct{ Category string } }
 }
 
@@ -96,7 +97,7 @@ func TestSortSaveAndReset(t *testing.T) {
 	if c := post(t, u+"/api/sort", `{}`); c != 200 {
 		t.Fatal(c)
 	}
-	if v, n := wait(t, u); n != 26 || v.Problem != "" {
+	if v, n := wait(t, u); n != 26 || v.Problem != "" || len(v.Run) != 26 {
 		t.Fatalf("%d sorted, problem %q", n, v.Problem)
 	}
 	if c := post(t, u+"/api/sort", `{}`); c != http.StatusConflict {
@@ -108,7 +109,7 @@ func TestSortSaveAndReset(t *testing.T) {
 		t.Errorf("%d sorted after reset", n)
 	}
 	post(t, u+"/api/reset", `{}`)
-	if v, n := state(t, u); n != 0 || len(v.Emails) != 26 {
+	if v, n := state(t, u); n != 0 || len(v.Emails) != 26 || len(v.Run) != 0 {
 		t.Errorf("%d sorted, %d emails after a full reset", n, len(v.Emails))
 	}
 	post(t, u+"/api/sort", `{}`)
