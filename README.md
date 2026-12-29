@@ -1,5 +1,7 @@
 # Inbox Copilot
 
+> **This app has moved.** Inbox Copilot is now one of the tools in [Private AI Tools](https://github.com/MoniruzzamanMoni/private-ai-tools), where new work happens. This repo stays as it is.
+
 Sorts your email with a model that runs on your own computer. It shows what you need to do and by when, what needs a
 reply, and what looks like a scam. Nothing is sent to a cloud service.
 
